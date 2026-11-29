@@ -410,10 +410,12 @@ def respond(query, udp=True, verbose=False):
     if flags & 0x7800 or qd != 1: return header(4)  # NOTIMP: only plain queries, one question each
     try:
         name, pos = read_name(query, 12)
-        qtype = struct.unpack("!H", query[pos:pos + 2])[0]
+        qtype, qclass = struct.unpack("!HH", query[pos:pos + 4])
         question = query[12:pos + 4]
     except (IndexError, ValueError, struct.error):
         return header(FORMERR)
+    # Only the internet class (or ANY) is looked up; CH TXT version.bind would get IN records back.
+    if qclass not in (1, 255): return header(REFUSED, (1, 0, 0, 0)) + question
     # A client that sends an OPT record says how big a UDP reply it takes; without one, 512.
     opt = query[pos + 4:pos + 9]
     edns = ar and opt[:3] == b"\0\0" + bytes([OPT]) and len(opt) == 5

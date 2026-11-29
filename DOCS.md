@@ -659,3 +659,13 @@ A record type the table does not know, such as `MXX`, fell back to A without a
 word, so a typo gave an answer to a different question. It is now refused with
 the list of types there are. `test_resolve.py` builds a null MX and an empty SRV
 by hand and runs `example.com MXX`; the two records fail on the old code.
+
+## Questions in another class
+
+`respond()` read the question's type but skipped its class, so every question
+was looked up as internet (IN). `dig CH TXT version.bind`, the usual way to ask
+a server what software it runs, sent a real recursive lookup for
+`version.bind`, and any records it found went back as IN answers to a CH
+question. The server now answers only class IN or ANY (255). Any other class
+gets REFUSED with the question echoed back, and nothing is looked up. The test
+replaces `resolve()` with one that fails if it is called; the old code calls it.

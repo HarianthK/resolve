@@ -724,6 +724,14 @@ for cut in range(12, len(whole)):
     assert isinstance(got, ValueError), f"a reply cut to {cut} bytes: {got!r}"
 got = outcome(resolve.respond, struct.pack("!HHHHHH", 7, 0x0100, 1, 0, 0, 0) + b"\xc0\x0c\0\1\0\1")
 assert isinstance(got, bytes) and got[3] & 0xF == resolve.FORMERR, got
+# A question in another class (CH TXT version.bind, as dig asks it) is refused without a lookup.
+asked, resolve.resolve = resolve.resolve, lambda *a: (_ for _ in ()).throw(AssertionError("looked up a CH name"))
+try:
+    chaos = struct.pack("!HHHHHH", 7, 0x0100, 1, 0, 0, 0) + b"\x07version\x04bind\x00" + struct.pack("!HH", resolve.TXT, 3)
+    got = outcome(resolve.respond, chaos)
+    assert isinstance(got, bytes) and got[3] & 0xF == resolve.REFUSED and got.endswith(chaos[12:]), got
+finally:
+    resolve.resolve = asked
 
 # Names in other scripts go out as punycode, as dig sends them; ones too long are refused before sending.
 assert resolve.plain("MÜNCHEN.de.") == "xn--mnchen-3ya.de" and resolve.plain("_dmarc.Example.com") == "_dmarc.example.com"
