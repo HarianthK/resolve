@@ -43,6 +43,13 @@ assert got["value"] == "0 0 0 ." and got["wire"] == b"\x00" * 7, got
 run = subprocess.run([sys.executable, resolve.__file__, "example.com", "MXX"], capture_output=True, text=True)
 assert run.returncode == 1 and "MXX is not a record type" in run.stderr and not run.stdout, run  # was A records
 
+# Serving on a port already taken, or one past 65535, says so in one line instead of a traceback.
+with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as taken:
+    taken.bind(("127.0.0.1", 0))
+    for port in (str(taken.getsockname()[1]), "70000"):
+        run = subprocess.run([sys.executable, resolve.__file__, "--serve", port], capture_output=True, text=True, timeout=10)
+        assert run.returncode == 1 and run.stderr.startswith(f"resolve: cannot answer on port {port}") and "Traceback" not in run.stderr, run
+
 # PTR by hand: 1.2.0.192.in-addr.arpa names host.example, so the value is a name, not bytes.
 ptr_q = b"\x011\x012\x010\x03192\x07in-addr\x04arpa\x00" + struct.pack("!HH", resolve.PTR, 1)
 ptr = b"\xc0\x0c" + struct.pack("!HHIH", resolve.PTR, 1, 60, 14) + b"\x04host\x07example\x00"

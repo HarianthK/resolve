@@ -473,7 +473,9 @@ def serve(port=5300, host="127.0.0.1", verbose=False):
 if __name__ == "__main__":
     if "--serve" in sys.argv:
         port = int(next((a for a in sys.argv[1:] if a.isdigit()), 5300))
-        serve(port, verbose="-v" in sys.argv)
+        # A port in use or past 65535 used to end in a traceback from socketserver.
+        try: serve(port, verbose="-v" in sys.argv)
+        except (OSError, OverflowError) as e: sys.exit(f"resolve: cannot answer on port {port}: {getattr(e, 'strerror', None) or e}")
         print(f"answering DNS on 127.0.0.1 port {port}, UDP and TCP; try: dig @127.0.0.1 -p {port} example.com")
         try:
             while True: time.sleep(1)

@@ -669,3 +669,7 @@ a server what software it runs, sent a real recursive lookup for
 question. The server now answers only class IN or ANY (255). Any other class
 gets REFUSED with the question echoed back, and nothing is looked up. The test
 replaces `resolve()` with one that fails if it is called; the old code calls it.
+
+## A port that cannot be served on
+
+`--serve` on a port another program holds, or on one past 65535, ended in a traceback from deep inside socketserver. Both now print one line, `resolve: cannot answer on port N: reason`, and exit 1. The check in `test_resolve.py` holds a UDP port open itself, so it does not depend on what else is running.
