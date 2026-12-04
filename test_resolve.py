@@ -756,4 +756,13 @@ print("IDN names turned to punycode; a 64-letter label and a 257-letter name ref
 ours = {r["value"] for r in resolve.resolve("a.root-servers.net")}
 theirs = {ai[4][0] for ai in socket.getaddrinfo("a.root-servers.net", 53, socket.AF_INET)}
 assert ours == theirs == {"198.41.0.4"}, (ours, theirs)
+# --short prints the value alone, as dig +short does; the full line is name, TTL, type and value.
+cli = lambda *a: subprocess.run([sys.executable, resolve.__file__, *a], capture_output=True, text=True, timeout=60)
+run = cli("a.root-servers.net", "--short")
+assert run.returncode == 0 and run.stdout == "198.41.0.4\n", run
+run = cli("198.41.0.4", "-x", "--short")
+assert run.returncode == 0 and run.stdout == "a.root-servers.net\n", run
+run = cli("a.root-servers.net")
+assert run.stdout.split("\t")[0] == "a.root-servers.net" and run.stdout.rstrip().endswith("\tA\t198.41.0.4"), run
+print("--short prints values alone, for a lookup and a reverse lookup")
 print("ok")

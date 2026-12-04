@@ -71,7 +71,8 @@ one afternoon. [DOCS.md](DOCS.md) is what I learned.
 
 ## Running it
 
-    python resolve.py NAME [A|AAAA|NS|MX|TXT|SRV|PTR|CAA|HTTPS|SVCB|TLSA|SSHFP|DS|DNSKEY] [-v] [--dnssec]
+    python resolve.py NAME [A|AAAA|NS|MX|TXT|SRV|PTR|CAA|HTTPS|SVCB|TLSA|SSHFP|DS|DNSKEY] [-v] [--dnssec] [--short]
+    python resolve.py github.com --short   # 140.82.114.4, the values alone, as dig +short
     python resolve.py --serve 5300      # then: dig @127.0.0.1 -p 5300 example.com
     python test_resolve.py
     python test_dnssec.py

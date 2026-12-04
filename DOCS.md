@@ -673,3 +673,9 @@ replaces `resolve()` with one that fails if it is called; the old code calls it.
 ## A port that cannot be served on
 
 `--serve` on a port another program holds, or on one past 65535, ended in a traceback from deep inside socketserver. Both now print one line, `resolve: cannot answer on port N: reason`, and exit 1. The check in `test_resolve.py` holds a UDP port open itself, so it does not depend on what else is running.
+
+## The values alone
+
+A script that wants an address had to cut the fourth tab-separated column out of every line. `--short` prints each record's value and nothing else, one a line, as `dig +short` does: `resolve.py github.com --short` prints the address, and with `-x` it prints the name. With `--dnssec` it prints the values of the validated answer without the chain of keys below it, since a bogus or insecure answer still exits 1 and says why, so a script can trust the exit status.
+
+The tests that use the command line ask the real root servers, as the last check in `test_resolve.py` already did. `a.root-servers.net` has had 198.41.0.4 since 1997, so `--short` must print exactly that line, its reverse lookup exactly `a.root-servers.net`, and the full form must still be name, TTL, type and value split by tabs.

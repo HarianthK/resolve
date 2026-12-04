@@ -482,12 +482,15 @@ if __name__ == "__main__":
         except KeyboardInterrupt:
             sys.exit()
     args = [a for a in sys.argv[1:] if not a.startswith("-")]
-    if not args: sys.exit("usage: python resolve.py NAME [A|AAAA|NS|MX|TXT|SRV|PTR|CAA|HTTPS|SVCB|TLSA|SSHFP|DS|DNSKEY] [-v] [--dnssec], or -x ADDRESS, or --serve [PORT]")
+    if not args: sys.exit("usage: python resolve.py NAME [A|AAAA|NS|MX|TXT|SRV|PTR|CAA|HTTPS|SVCB|TLSA|SSHFP|DS|DNSKEY] [-v] [--dnssec] [--short], or -x ADDRESS, or --serve [PORT]")
     # A misspelt type used to fall back to A without a word; it is refused, with the ones there are.
     by_name = {v: k for k, v in TYPE_NAMES.items()}
     if len(args) > 1 and args[1].upper() not in by_name:
         sys.exit(f"resolve: {args[1]} is not a record type this knows: {' '.join(sorted(by_name))}")
     qtype = by_name[args[1].upper()] if len(args) > 1 else A
+    # --short, as dig +short: only each record's value, one a line, for scripts to read.
+    short = "--short" in sys.argv
+    show = lambda r: print(r["value"] if short else f"{r['name']}\t{r['ttl']}\t{TYPE_NAMES.get(r['type'], r['type'])}\t{r['value']}")
     if "-x" in sys.argv:
         # A reverse lookup is a PTR question about the address written backwards under in-addr.arpa or ip6.arpa.
         try: args[0], qtype = ipaddress.ip_address(args[0]).reverse_pointer, PTR
@@ -504,11 +507,11 @@ if __name__ == "__main__":
         except (LookupError, RuntimeError, socket.timeout) as e:
             sys.exit(f"resolve: {e}")
         for r in records:
-            print(f"{r['name']}\t{r['ttl']}\t{TYPE_NAMES.get(r['type'], r['type'])}\t{r['value']}")
-        print("; secure: " + "\n;   ".join(chain))
+            show(r)
+        if not short: print("; secure: " + "\n;   ".join(chain))
         sys.exit()
     try:
         for r in resolve(args[0], qtype, verbose="-v" in sys.argv):
-            print(f"{r['name']}\t{r['ttl']}\t{TYPE_NAMES.get(r['type'], r['type'])}\t{r['value']}")
+            show(r)
     except (LookupError, RuntimeError, socket.timeout) as e:
         sys.exit(f"resolve: {e}")
