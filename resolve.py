@@ -4,6 +4,7 @@ import base64
 import ipaddress
 import math
 import random
+import re
 import socket
 import socketserver
 import struct
@@ -16,6 +17,7 @@ ROOTS = {"a": "198.41.0.4", "b": "170.247.170.2", "c": "192.33.4.12", "d": "199.
          "k": "193.0.14.129", "l": "199.7.83.42", "m": "202.12.27.33"}
 A, NS, CNAME, SOA, PTR, MX, TXT, AAAA, SRV, OPT, DS, SSHFP, RRSIG, NSEC, DNSKEY, NSEC3, TLSA, SVCB, HTTPS, CAA = 1, 2, 5, 6, 12, 15, 16, 28, 33, 41, 43, 44, 46, 47, 48, 50, 52, 64, 65, 257
 TYPE_NAMES = {A: "A", NS: "NS", CNAME: "CNAME", AAAA: "AAAA", SOA: "SOA", PTR: "PTR", MX: "MX", TXT: "TXT", SRV: "SRV", DS: "DS", RRSIG: "RRSIG", NSEC: "NSEC", DNSKEY: "DNSKEY", NSEC3: "NSEC3", SVCB: "SVCB", HTTPS: "HTTPS", CAA: "CAA", SSHFP: "SSHFP", TLSA: "TLSA"}
+type_name = lambda t: TYPE_NAMES.get(t, f"TYPE{t}")
 SVC_KEYS = {0: "mandatory", 1: "alpn", 2: "no-default-alpn", 3: "port", 4: "ipv4hint", 5: "ech", 6: "ipv6hint", 7: "dohpath", 8: "ohttp"}
 FORMERR, SERVFAIL, REFUSED = 1, 2, 5
 # The UDP reply size EDNS asks for: DNS Flag Day 2020's figure, small enough never to fragment.
@@ -182,9 +184,10 @@ def read_record(data, pos):
         signer, at = read_name(data, pos + 18)
         sig = dict(covered=covered, algorithm=alg, labels=labels, original_ttl=original_ttl, expiration=expiration,
                    inception=inception, key_tag=key_tag, signer=signer.lower(), signature=data[at:pos + rdlen])
-        value = f"{TYPE_NAMES.get(covered, covered)} {alg} {labels} {original_ttl} {expiration} {inception} {key_tag} {signer}. " + base64.b64encode(sig["signature"]).decode()
+        value = f"{type_name(covered)} {alg} {labels} {original_ttl} {expiration} {inception} {key_tag} {signer}. " + base64.b64encode(sig["signature"]).decode()
         return {"name": name, "type": rtype, "ttl": ttl, "value": value, "rrsig": sig, "wire": rdata}, pos + rdlen
-    else: value = rdata
+    # Any other type in RFC 3597's generic form, \# then the length and the bytes in hex, as dig prints it.
+    else: value = f"\\# {rdlen} {rdata.hex().upper()}".rstrip()
     return {"name": name, "type": rtype, "ttl": ttl, "value": value, "wire": wire}, pos + rdlen
 
 
@@ -332,10 +335,10 @@ def resolve_fresh(name, qtype=A, verbose=False, depth=0, aliases=()):
     key = (name, qtype)
     expires, authority = nodata.get(key, (0, []))
     if expires > now:
-        raise NoData(f"{name} has no {TYPE_NAMES.get(qtype, qtype)} records (NODATA, cached)", [dict(r, ttl=int(expires - now)) for r in authority])
+        raise NoData(f"{name} has no {type_name(qtype)} records (NODATA, cached)", [dict(r, ttl=int(expires - now)) for r in authority])
     if key in answers and answers[key][0] > now:
         expires, records = answers[key]
-        if verbose: print(f"  {name} {TYPE_NAMES.get(qtype, qtype)} from the cache, {int(expires - now)}s left")
+        if verbose: print(f"  {name} {type_name(qtype)} from the cache, {int(expires - now)}s left")
         # A cached answer shows the time it has left, as a real resolver's does.
         return [dict(r, ttl=int(expires - now)) for r in records]
     # Start from the closest zone still in date: "" (the root) at worst.
@@ -349,7 +352,7 @@ def resolve_fresh(name, qtype=A, verbose=False, depth=0, aliases=()):
         asked = next_name(name, zone, extra) if MINIMISE and extra <= 3 else name
         asked_type = qtype if asked == name else A
         server, reply = ask_any(servers, asked, asked_type, verbose)
-        if verbose: print(f"  {server:<16} {asked} {TYPE_NAMES.get(asked_type, asked_type)} -> {len(reply['answers'])} answers, {len(reply['authority'])} authority, {len(reply['additional'])} glue")
+        if verbose: print(f"  {server:<16} {asked} {type_name(asked_type)} -> {len(reply['answers'])} answers, {len(reply['authority'])} authority, {len(reply['additional'])} glue")
         if asked != name:
             cut = any(r["type"] == NS and r["name"].lower() != zone for r in reply["authority"])
             if reply["rcode"] == 0 and not cut:
@@ -383,7 +386,7 @@ def resolve_fresh(name, qtype=A, verbose=False, depth=0, aliases=()):
         if soa and not referral and reply["rcode"] == 0:
             # The name is there, just not this type; remembered for as long as an NXDOMAIN would be.
             nodata[key] = (clock() + min(soa["ttl"], soa["minimum"]), reply["authority"])
-            raise NoData(f"{name} has no {TYPE_NAMES.get(qtype, qtype)} records (NODATA)", reply["authority"])
+            raise NoData(f"{name} has no {type_name(qtype)} records (NODATA)", reply["authority"])
         if not referral: raise NoData(f"{server} had no answer and no referral for {name}", reply["authority"], reply["rcode"])
         below = referral[0]["name"].lower()
         # Bailiwick: a server may only hand down a zone between its own and the name, never sideways or up.
@@ -430,7 +433,7 @@ def respond(query, udp=True, verbose=False):
     # resolve follows aliases and returns only the target's records, so one CNAME stands for the chain.
     if answer and answer[0]["name"].lower() != name.rstrip(".").lower():
         answer = [{"name": name, "type": CNAME, "ttl": min(r["ttl"] for r in answer), "wire": name_wire(answer[0]["name"])}] + answer
-    if verbose: print(f"{name} {TYPE_NAMES.get(qtype, qtype)} -> rcode {rcode}, {len(answer)} answers")
+    if verbose: print(f"{name} {type_name(qtype)} -> rcode {rcode}, {len(answer)} answers")
     tail = b"\0" + struct.pack("!HHIH", OPT, EDNS_SIZE, 0, 0) if edns else b""
     reply = header(rcode, (1, len(answer), len(authority), 1 if edns else 0)) + question + b"".join(map(record_wire, answer + authority)) + tail
     if udp and len(reply) > limit:
@@ -482,15 +485,18 @@ if __name__ == "__main__":
         except KeyboardInterrupt:
             sys.exit()
     args = [a for a in sys.argv[1:] if not a.startswith("-")]
-    if not args: sys.exit("usage: python resolve.py NAME [A|AAAA|NS|MX|TXT|SRV|PTR|CAA|HTTPS|SVCB|TLSA|SSHFP|DS|DNSKEY] [-v] [--dnssec] [--short], or -x ADDRESS, or --serve [PORT]")
+    if not args: sys.exit("usage: python resolve.py NAME [A|AAAA|NS|MX|TXT|SRV|PTR|SOA|CAA|HTTPS|SVCB|TLSA|SSHFP|DS|DNSKEY|TYPEnn] [-v] [--dnssec] [--short], or -x ADDRESS, or --serve [PORT]")
     # A misspelt type used to fall back to A without a word; it is refused, with the ones there are.
+    # TYPE99 asks for any type by number (RFC 3597), as dig takes it.
     by_name = {v: k for k, v in TYPE_NAMES.items()}
+    numbered = re.fullmatch(r"TYPE(\d{1,5})", args[1].upper()) if len(args) > 1 else None
+    if numbered and int(numbered[1]) < 65536: by_name[args[1].upper()] = int(numbered[1])
     if len(args) > 1 and args[1].upper() not in by_name:
-        sys.exit(f"resolve: {args[1]} is not a record type this knows: {' '.join(sorted(by_name))}")
+        sys.exit(f"resolve: {args[1]} is not a record type this knows: {' '.join(sorted(by_name))}, or TYPE and a number")
     qtype = by_name[args[1].upper()] if len(args) > 1 else A
     # --short, as dig +short: only each record's value, one a line, for scripts to read.
     short = "--short" in sys.argv
-    show = lambda r: print(r["value"] if short else f"{r['name']}\t{r['ttl']}\t{TYPE_NAMES.get(r['type'], r['type'])}\t{r['value']}")
+    show = lambda r: print(r["value"] if short else f"{r['name']}\t{r['ttl']}\t{type_name(r['type'])}\t{r['value']}")
     if "-x" in sys.argv:
         # A reverse lookup is a PTR question about the address written backwards under in-addr.arpa or ip6.arpa.
         try: args[0], qtype = ipaddress.ip_address(args[0]).reverse_pointer, PTR

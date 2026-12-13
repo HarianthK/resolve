@@ -176,7 +176,7 @@ def signed_data(sig, rrset):
 def verify(rrset, sigs, keys, zone, now):
     # Returns the key that signed rrset; raises Bogus with the reason if none did.
     if not sigs:
-        raise Bogus(f"{rrset[0]['name'] or '.'} {resolve.TYPE_NAMES.get(rrset[0]['type'])} has no signature")
+        raise Bogus(f"{rrset[0]['name'] or '.'} {resolve.type_name(rrset[0]['type'])} has no signature")
     reasons = []
     for sig in sigs:
         r = sig["rrsig"]
@@ -199,7 +199,7 @@ def verify(rrset, sigs, keys, zone, now):
                 if r["algorithm"] in (8, 10) and rsa_ok(k[4:], r["signature"], data, "sha256" if r["algorithm"] == 8 else "sha512"):
                     return key
             reasons.append(f"no key {r['key_tag']} of {zone or '.'} verifies the signature")
-    raise Bogus(f"{rrset[0]['name'] or '.'} {resolve.TYPE_NAMES.get(rrset[0]['type'])}: " + "; ".join(reasons))
+    raise Bogus(f"{rrset[0]['name'] or '.'} {resolve.type_name(rrset[0]['type'])}: " + "; ".join(reasons))
 
 
 def lookup(name, qtype):
@@ -298,7 +298,7 @@ def proves_missing(name, qtype, zone, proof, sigs, keys, now):
     # How zone's signed NSEC or NSEC3 records show name has no qtype records, or is not there at all.
     # Returns the words for the chain, or None if they show neither.
     checked = checker(zone, sigs, keys, now)
-    kind = resolve.TYPE_NAMES.get(qtype, qtype)
+    kind = resolve.type_name(qtype)
     # A name with no qtype and no CNAME; a parent's record for a delegation says nothing of the child's types.
     absent = lambda types: qtype not in types and resolve.CNAME not in types and (
         qtype == resolve.DS or resolve.NS not in types or resolve.SOA in types)
@@ -426,13 +426,13 @@ def denial(name, qtype, proof, sigs, fetch, now, chain, seen):
     if not sigs:
         apex = zone_of(name, fetch)
         zone_keys(apex, fetch, now, chain, seen)  # raises Insecure, with the proof, if apex is unsigned
-        raise Bogus(f"{name} {resolve.TYPE_NAMES.get(qtype, qtype)} came back empty with no signed proof, but its zone {apex or '.'} is signed")
+        raise Bogus(f"{name} {resolve.type_name(qtype)} came back empty with no signed proof, but its zone {apex or '.'} is signed")
     zone = sigs[0]["rrsig"]["signer"]
     if not resolve.under(name, zone):
         raise Bogus(f"the denial for {name} is signed by {zone or '.'}, which is not above it")
     how = proves_missing(name, qtype, zone, proof, sigs, zone_keys(zone, fetch, now, chain, seen), now)
     if not how:
-        raise Bogus(f"nothing {zone or '.'} signed proves {name} has no {resolve.TYPE_NAMES.get(qtype, qtype)} records")
+        raise Bogus(f"nothing {zone or '.'} signed proves {name} has no {resolve.type_name(qtype)} records")
     return how
 
 
@@ -459,17 +459,17 @@ def validate(name, qtype, fetch=lookup, now=None):
             # zone_keys raises Insecure, with the proof, if the zone really is unsigned.
             apex = zone_of(name, fetch)
             zone_keys(apex, fetch, now, chain, seen)
-            raise Bogus(f"{name} {resolve.TYPE_NAMES.get(qtype_here)} came back unsigned, but its zone {apex or '.'} is signed")
+            raise Bogus(f"{name} {resolve.type_name(qtype_here)} came back unsigned, but its zone {apex or '.'} is signed")
         zone = sigs[0]["rrsig"]["signer"]
         keys = zone_keys(zone, fetch, now, chain, seen)
         signer = verify(here, sigs, keys, zone, now)
-        chain.append(f"{name} {resolve.TYPE_NAMES.get(qtype_here)} signed by {zone} key {key_tag(signer)}")
+        chain.append(f"{name} {resolve.type_name(qtype_here)} signed by {zone} key {key_tag(signer)}")
         labels = min(s["rrsig"]["labels"] for s in sigs)
         if labels < len(name.split(".")):
             # Signed for *.encloser, so it stands for name only if no closer name exists (RFC 4035 5.3.4).
             how = proves_expansion(name, labels, zone, records, all_sigs, keys, now)
             if not how:
-                raise Bogus(f"{name} {resolve.TYPE_NAMES.get(qtype_here)} came from a wildcard, but nothing {zone} signed proves {name} itself does not exist")
+                raise Bogus(f"{name} {resolve.type_name(qtype_here)} came from a wildcard, but nothing {zone} signed proves {name} itself does not exist")
             chain.append(how)
         if qtype_here == qtype:
             return here, chain

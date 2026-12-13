@@ -43,6 +43,17 @@ assert got["value"] == "0 0 0 ." and got["wire"] == b"\x00" * 7, got
 run = subprocess.run([sys.executable, resolve.__file__, "example.com", "MXX"], capture_output=True, text=True)
 assert run.returncode == 1 and "MXX is not a record type" in run.stderr and not run.stdout, run  # was A records
 
+# A type with no decoder is printed as RFC 3597 writes it, with TYPE and its number, not as Python bytes.
+q99 = b"\x07example\x03com\x00" + struct.pack("!HH", 99, 1)
+got = resolve.parse(struct.pack("!HHHHHH", 11, 0x8180, 1, 2, 0, 0) + q99
+                    + b"\xc0\x0c" + struct.pack("!HHIH", 99, 1, 300, 4) + b"\x0a\x00\x00\x01"
+                    + b"\xc0\x0c" + struct.pack("!HHIH", 99, 1, 300, 0))["answers"]
+assert [r["value"] for r in got] == ["\\# 4 0A000001", "\\# 0"] and got[0]["wire"] == b"\x0a\x00\x00\x01", got
+assert resolve.type_name(99) == "TYPE99" and resolve.type_name(resolve.MX) == "MX"
+for bad in ("TYPE65536", "TYPE", "TYPE1x"):
+    run = subprocess.run([sys.executable, resolve.__file__, "example.com", bad], capture_output=True, text=True)
+    assert run.returncode == 1 and f"{bad} is not a record type" in run.stderr and not run.stdout, run
+
 # Serving on a port already taken, or one past 65535, says so in one line instead of a traceback.
 with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as taken:
     taken.bind(("127.0.0.1", 0))

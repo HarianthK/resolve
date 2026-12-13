@@ -679,3 +679,9 @@ replaces `resolve()` with one that fails if it is called; the old code calls it.
 A script that wants an address had to cut the fourth tab-separated column out of every line. `--short` prints each record's value and nothing else, one a line, as `dig +short` does: `resolve.py github.com --short` prints the address, and with `-x` it prints the name. With `--dnssec` it prints the values of the validated answer without the chain of keys below it, since a bogus or insecure answer still exits 1 and says why, so a script can trust the exit status.
 
 The tests that use the command line ask the real root servers, as the last check in `test_resolve.py` already did. `a.root-servers.net` has had 198.41.0.4 since 1997, so `--short` must print exactly that line, its reverse lookup exactly `a.root-servers.net`, and the full form must still be name, TTL, type and value split by tabs.
+
+## Any type by number
+
+A type the resolver has no decoder for, NAPTR or LOC say, could not be asked for, and if one came back it printed as Python bytes, `b'\n\x00...'`. RFC 3597 gives every type a generic spelling: the question is `TYPE35`, and the data is `\# ` then its length and its bytes in hex, which is what dig prints for a type it does not know. Both are taken now. `type_name` gives the name or `TYPE` and the number, and every message that names a type goes through it, so a NODATA for type 99 says `TYPE99` rather than `99`, and the DNSSEC messages no longer say `None`. SOA was already known and simply missing from the usage line.
+
+Live, `sip2sip.info TYPE35` gives two NAPTR records and `ckdhr.com TYPE29` a LOC. The test parses a type-99 answer with four bytes and one with none, and refuses `TYPE65536`, `TYPE` and `TYPE1x` on the command line. Keeping the bytes, letting 65536 through and printing the bare number are each caught.
