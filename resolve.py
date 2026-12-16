@@ -15,8 +15,8 @@ import time
 ROOTS = {"a": "198.41.0.4", "b": "170.247.170.2", "c": "192.33.4.12", "d": "199.7.91.13", "e": "192.203.230.10",
          "f": "192.5.5.241", "g": "192.112.36.4", "h": "198.97.190.53", "i": "192.36.148.17", "j": "192.58.128.30",
          "k": "193.0.14.129", "l": "199.7.83.42", "m": "202.12.27.33"}
-A, NS, CNAME, SOA, PTR, MX, TXT, AAAA, SRV, OPT, DS, SSHFP, RRSIG, NSEC, DNSKEY, NSEC3, TLSA, SVCB, HTTPS, CAA = 1, 2, 5, 6, 12, 15, 16, 28, 33, 41, 43, 44, 46, 47, 48, 50, 52, 64, 65, 257
-TYPE_NAMES = {A: "A", NS: "NS", CNAME: "CNAME", AAAA: "AAAA", SOA: "SOA", PTR: "PTR", MX: "MX", TXT: "TXT", SRV: "SRV", DS: "DS", RRSIG: "RRSIG", NSEC: "NSEC", DNSKEY: "DNSKEY", NSEC3: "NSEC3", SVCB: "SVCB", HTTPS: "HTTPS", CAA: "CAA", SSHFP: "SSHFP", TLSA: "TLSA"}
+A, NS, CNAME, SOA, PTR, MX, TXT, AAAA, SRV, NAPTR, OPT, DS, SSHFP, RRSIG, NSEC, DNSKEY, NSEC3, TLSA, SVCB, HTTPS, CAA = 1, 2, 5, 6, 12, 15, 16, 28, 33, 35, 41, 43, 44, 46, 47, 48, 50, 52, 64, 65, 257
+TYPE_NAMES = {A: "A", NS: "NS", CNAME: "CNAME", AAAA: "AAAA", SOA: "SOA", PTR: "PTR", MX: "MX", TXT: "TXT", SRV: "SRV", NAPTR: "NAPTR", DS: "DS", RRSIG: "RRSIG", NSEC: "NSEC", DNSKEY: "DNSKEY", NSEC3: "NSEC3", SVCB: "SVCB", HTTPS: "HTTPS", CAA: "CAA", SSHFP: "SSHFP", TLSA: "TLSA"}
 type_name = lambda t: TYPE_NAMES.get(t, f"TYPE{t}")
 SVC_KEYS = {0: "mandatory", 1: "alpn", 2: "no-default-alpn", 3: "port", 4: "ipv4hint", 5: "ech", 6: "ipv6hint", 7: "dohpath", 8: "ohttp"}
 FORMERR, SERVFAIL, REFUSED = 1, 2, 5
@@ -153,6 +153,15 @@ def read_record(data, pos):
     elif rtype == TLSA: value = f"{rdata[0]} {rdata[1]} {rdata[2]} " + rdata[3:].hex().upper()
     elif rtype == DS: value = "{} {} {} ".format(*struct.unpack("!HBB", rdata[:4])) + rdata[4:].hex().upper()
     elif rtype == SRV: host = read_name(data, pos + 6)[0]; value = "{} {} {} ".format(*struct.unpack("!HHH", rdata[:6])) + (host or "."); wire = rdata[:6] + name_wire(host)
+    # NAPTR (RFC 3403), as SIP and ENUM use it: order, preference, flags, services, a regexp, then a name.
+    elif rtype == NAPTR:
+        at, strings = 4, []
+        for _ in range(3):
+            if at >= rdlen or at + 1 + rdata[at] > rdlen: raise ValueError("a NAPTR string runs past its record")
+            strings.append(f'"{_svc_text(rdata[at + 1:at + 1 + rdata[at]])}"'); at += 1 + rdata[at]
+        host = read_name(data, pos + at)[0]
+        value = "{} {} ".format(*struct.unpack("!HH", rdata[:4])) + " ".join(strings) + " " + (host or ".")
+        wire = rdata[:at] + name_wire(host)
     # SVCB and HTTPS (RFC 9460): a priority (0 is an alias), a target name never compressed, then parameters.
     elif rtype in (SVCB, HTTPS):
         target, at = read_name(data, pos + 2)
@@ -485,7 +494,7 @@ if __name__ == "__main__":
         except KeyboardInterrupt:
             sys.exit()
     args = [a for a in sys.argv[1:] if not a.startswith("-")]
-    if not args: sys.exit("usage: python resolve.py NAME [A|AAAA|NS|MX|TXT|SRV|PTR|SOA|CAA|HTTPS|SVCB|TLSA|SSHFP|DS|DNSKEY|TYPEnn] [-v] [--dnssec] [--short], or -x ADDRESS, or --serve [PORT]")
+    if not args: sys.exit("usage: python resolve.py NAME [A|AAAA|NS|MX|TXT|SRV|NAPTR|PTR|SOA|CAA|HTTPS|SVCB|TLSA|SSHFP|DS|DNSKEY|TYPEnn] [-v] [--dnssec] [--short], or -x ADDRESS, or --serve [PORT]")
     # A misspelt type used to fall back to A without a word; it is refused, with the ones there are.
     # TYPE99 asks for any type by number (RFC 3597), as dig takes it.
     by_name = {v: k for k, v in TYPE_NAMES.items()}

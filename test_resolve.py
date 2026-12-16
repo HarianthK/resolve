@@ -73,6 +73,20 @@ caa = b"\xc0\x0c" + struct.pack("!HHIH", resolve.CAA, 1, 60, 18) + b"\x00\x05iss
 got = resolve.parse(struct.pack("!HHHHHH", 9, 0x8180, 1, 1, 0, 0) + caa_q + caa)["answers"][0]
 assert got["value"] == '0 issue "pki.googabc"', got["value"]
 
+# NAPTR from RFC 3403 section 6.2, whose regexp has backslashes, and a SIP one whose name is mixed case.
+naptr_q = b"\x07example\x03com\x00" + struct.pack("!HH", resolve.NAPTR, 1)
+regexp = rb"!^urn:cid:.+@([^\.]+\.)(.*)$!\2!i"
+cid = struct.pack("!HH", 100, 10) + b"\x00\x00" + bytes([len(regexp)]) + regexp + b"\x00"
+sip = struct.pack("!HH", 20, 100) + b"\x01s\x07SIP+D2U\x00" + b"\x04_sip\x04_UDP\x07example\x00"
+answers = b"".join(b"\xc0\x0c" + struct.pack("!HHIH", resolve.NAPTR, 1, 60, len(r)) + r for r in (cid, sip))
+got = resolve.parse(struct.pack("!HHHHHH", 12, 0x8180, 1, 2, 0, 0) + naptr_q + answers)["answers"]
+assert [r["value"] for r in got] == ['100 10 "" "" "!^urn:cid:.+@([^\\\\.]+\\\\.)(.*)$!\\\\2!i" .',
+                                     '20 100 "s" "SIP+D2U" "" _sip._UDP.example'], got
+assert got[0]["wire"] == cid and got[1]["wire"] == sip.replace(b"_UDP", b"_udp"), got  # names lower-cased to be signed
+short = b"\xc0\x0c" + struct.pack("!HHIH", resolve.NAPTR, 1, 60, 7) + struct.pack("!HH", 1, 1) + b"\x05abc"
+try: resolve.parse(struct.pack("!HHHHHH", 13, 0x8180, 1, 1, 0, 0) + naptr_q + short); assert False, "short NAPTR taken"
+except ValueError as e: assert "NAPTR string runs past" in str(e), e
+
 # SSHFP and TLSA from the examples in their RFCs: 4255 section 3.3, a DSA key's SHA-1 fingerprint,
 # and 6698 section 2.3, a CA certificate pinned by its SHA-256 hash.
 for rtype, fixed, digest, want in (

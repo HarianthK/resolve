@@ -29,6 +29,9 @@ so it goes again, this time starting from the .org server it already knows.
   server must present, and SSHFP records (RFC 4255), which publish a server's
   SSH key fingerprints so a first connection can be checked:
   `_25._tcp.mail.ietf.org TLSA` gives `3 1 1 38A881...`.
+- NAPTR records (RFC 3403), which SIP and ENUM use to say which protocols a
+  service speaks and where: `sip2sip.info NAPTR` gives
+  `20 100 "s" "SIP+D2U" "" _sip._udp.sip2sip.info`.
 - DNSSEC validation with `--dnssec` (in `dnssec.py`): the answer is used only
   if its signature chains up to the root zone's published key, through each
   zone's DS record in its parent. RSA/SHA-256, RSA/SHA-512, ECDSA P-256 and P-384, and Ed25519,
@@ -71,7 +74,7 @@ one afternoon. [DOCS.md](DOCS.md) is what I learned.
 
 ## Running it
 
-    python resolve.py NAME [A|AAAA|NS|MX|TXT|SRV|PTR|SOA|CAA|HTTPS|SVCB|TLSA|SSHFP|DS|DNSKEY|TYPEnn] [-v] [--dnssec] [--short]
+    python resolve.py NAME [A|AAAA|NS|MX|TXT|SRV|NAPTR|PTR|SOA|CAA|HTTPS|SVCB|TLSA|SSHFP|DS|DNSKEY|TYPEnn] [-v] [--dnssec] [--short]
     python resolve.py github.com --short   # 140.82.114.4, the values alone, as dig +short
     python resolve.py --serve 5300      # then: dig @127.0.0.1 -p 5300 example.com
     python test_resolve.py
