@@ -87,6 +87,21 @@ short = b"\xc0\x0c" + struct.pack("!HHIH", resolve.NAPTR, 1, 60, 7) + struct.pac
 try: resolve.parse(struct.pack("!HHHHHH", 13, 0x8180, 1, 1, 0, 0) + naptr_q + short); assert False, "short NAPTR taken"
 except ValueError as e: assert "NAPTR string runs past" in str(e), e
 
+# LOC as caida.org, ckdhr.com and alink.net serve it, read against dnspython; then bad and other versions.
+loc_q = b"\x07example\x03com\x00" + struct.pack("!HH", resolve.LOC, 1)
+loc = lambda hexes: resolve.parse(struct.pack("!HHHHHH", 14, 0x8180, 1, len(hexes), 0, 0) + loc_q + b"".join(
+    b"\xc0\x0c" + struct.pack("!HHIH", resolve.LOC, 1, 60, len(bytes.fromhex(h))) + bytes.fromhex(h) for h in hexes))["answers"]
+got = loc(["00331313870E59C866D7CC980098C04C", "00123513891704E870BF2E1400988CBC", "003333138805025065D0B5080098A238"])
+assert [r["value"] for r in got] == ["32 53 1.000 N 117 14 25.000 W 107.00m 30m 10m 10m",
+                                     "42 21 43.528 N 71 5 6.284 W -25.00m 1m 3000m 10m",
+                                     "37 22 26.000 N 122 1 47.000 W 30.00m 30m 30m 10m"], got
+# The equator and prime meridian at the base altitude, and sizes under a metre.
+assert loc(["00101000" + "80000000" * 2 + "00989680"])[0]["value"] == "0 0 0.000 N 0 0 0.000 E 0.00m 0.01m 0.01m 0.00m"
+assert loc(["01331313870E59C866D7CC980098C04C"])[0]["value"].startswith("\\# 16 0133"), "version 1 decoded as 0"
+for bad, why in (("00A31313870E59C866D7CC980098C04C", "digit above 9"), ("00121313" + "FFFFFFFF" + "80000000" + "00989680", "past 90")):
+    try: loc([bad]); assert False, bad
+    except ValueError as e: assert why in str(e), e
+
 # SSHFP and TLSA from the examples in their RFCs: 4255 section 3.3, a DSA key's SHA-1 fingerprint,
 # and 6698 section 2.3, a CA certificate pinned by its SHA-256 hash.
 for rtype, fixed, digest, want in (

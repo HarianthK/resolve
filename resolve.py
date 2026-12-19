@@ -15,8 +15,8 @@ import time
 ROOTS = {"a": "198.41.0.4", "b": "170.247.170.2", "c": "192.33.4.12", "d": "199.7.91.13", "e": "192.203.230.10",
          "f": "192.5.5.241", "g": "192.112.36.4", "h": "198.97.190.53", "i": "192.36.148.17", "j": "192.58.128.30",
          "k": "193.0.14.129", "l": "199.7.83.42", "m": "202.12.27.33"}
-A, NS, CNAME, SOA, PTR, MX, TXT, AAAA, SRV, NAPTR, OPT, DS, SSHFP, RRSIG, NSEC, DNSKEY, NSEC3, TLSA, SVCB, HTTPS, CAA = 1, 2, 5, 6, 12, 15, 16, 28, 33, 35, 41, 43, 44, 46, 47, 48, 50, 52, 64, 65, 257
-TYPE_NAMES = {A: "A", NS: "NS", CNAME: "CNAME", AAAA: "AAAA", SOA: "SOA", PTR: "PTR", MX: "MX", TXT: "TXT", SRV: "SRV", NAPTR: "NAPTR", DS: "DS", RRSIG: "RRSIG", NSEC: "NSEC", DNSKEY: "DNSKEY", NSEC3: "NSEC3", SVCB: "SVCB", HTTPS: "HTTPS", CAA: "CAA", SSHFP: "SSHFP", TLSA: "TLSA"}
+A, NS, CNAME, SOA, PTR, MX, TXT, AAAA, LOC, SRV, NAPTR, OPT, DS, SSHFP, RRSIG, NSEC, DNSKEY, NSEC3, TLSA, SVCB, HTTPS, CAA = 1, 2, 5, 6, 12, 15, 16, 28, 29, 33, 35, 41, 43, 44, 46, 47, 48, 50, 52, 64, 65, 257
+TYPE_NAMES = {A: "A", NS: "NS", CNAME: "CNAME", AAAA: "AAAA", LOC: "LOC", SOA: "SOA", PTR: "PTR", MX: "MX", TXT: "TXT", SRV: "SRV", NAPTR: "NAPTR", DS: "DS", RRSIG: "RRSIG", NSEC: "NSEC", DNSKEY: "DNSKEY", NSEC3: "NSEC3", SVCB: "SVCB", HTTPS: "HTTPS", CAA: "CAA", SSHFP: "SSHFP", TLSA: "TLSA"}
 type_name = lambda t: TYPE_NAMES.get(t, f"TYPE{t}")
 SVC_KEYS = {0: "mandatory", 1: "alpn", 2: "no-default-alpn", 3: "port", 4: "ipv4hint", 5: "ech", 6: "ipv6hint", 7: "dohpath", 8: "ohttp"}
 FORMERR, SERVFAIL, REFUSED = 1, 2, 5
@@ -94,6 +94,25 @@ def read_name(data, pos):
         labels.append(data[pos:pos + length].decode("ascii"))
         pos += length
     return ".".join(labels), end if jumped else pos
+
+
+def _loc(rdata):
+    # RFC 1876, printed as BIND does; None for a version other than 0, which falls back to the generic form.
+    if len(rdata) != 16 or rdata[0] != 0: return None
+    sizes = []
+    for b in rdata[1:4]:
+        m, e = b >> 4, b & 15
+        if m > 9 or e > 9: raise ValueError("a LOC size has a digit above 9")
+        sizes.append(f"{m * 10 ** (e - 2)}m" if e >= 2 else f"0.{m * 10 ** e:02}m")
+    lat, lon, alt = struct.unpack("!III", rdata[4:])
+    out = []
+    for v, hemi, top in ((lat, "NS", 90), (lon, "EW", 180)):
+        v, h = (v - 2 ** 31, hemi[0]) if v >= 2 ** 31 else (2 ** 31 - v, hemi[1])
+        if v > top * 3600000: raise ValueError(f"a LOC {'latitude' if top == 90 else 'longitude'} is past {top} degrees")
+        out.append(f"{v // 3600000} {v // 60000 % 60} {v // 1000 % 60}.{v % 1000:03} {h}")
+    a = alt - 10000000
+    out.append(f"{'-' if a < 0 else ''}{abs(a) // 100}.{abs(a) % 100:02}m")
+    return " ".join(out + sizes)
 
 
 def _svc_text(raw, separators=b""):
@@ -195,6 +214,7 @@ def read_record(data, pos):
                    inception=inception, key_tag=key_tag, signer=signer.lower(), signature=data[at:pos + rdlen])
         value = f"{type_name(covered)} {alg} {labels} {original_ttl} {expiration} {inception} {key_tag} {signer}. " + base64.b64encode(sig["signature"]).decode()
         return {"name": name, "type": rtype, "ttl": ttl, "value": value, "rrsig": sig, "wire": rdata}, pos + rdlen
+    elif rtype == LOC and (loc := _loc(rdata)): value = loc
     # Any other type in RFC 3597's generic form, \# then the length and the bytes in hex, as dig prints it.
     else: value = f"\\# {rdlen} {rdata.hex().upper()}".rstrip()
     return {"name": name, "type": rtype, "ttl": ttl, "value": value, "wire": wire}, pos + rdlen
@@ -494,7 +514,7 @@ if __name__ == "__main__":
         except KeyboardInterrupt:
             sys.exit()
     args = [a for a in sys.argv[1:] if not a.startswith("-")]
-    if not args: sys.exit("usage: python resolve.py NAME [A|AAAA|NS|MX|TXT|SRV|NAPTR|PTR|SOA|CAA|HTTPS|SVCB|TLSA|SSHFP|DS|DNSKEY|TYPEnn] [-v] [--dnssec] [--short], or -x ADDRESS, or --serve [PORT]")
+    if not args: sys.exit("usage: python resolve.py NAME [A|AAAA|NS|MX|TXT|SRV|NAPTR|LOC|PTR|SOA|CAA|HTTPS|SVCB|TLSA|SSHFP|DS|DNSKEY|TYPEnn] [-v] [--dnssec] [--short], or -x ADDRESS, or --serve [PORT]")
     # A misspelt type used to fall back to A without a word; it is refused, with the ones there are.
     # TYPE99 asks for any type by number (RFC 3597), as dig takes it.
     by_name = {v: k for k, v in TYPE_NAMES.items()}
